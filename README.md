@@ -1,90 +1,72 @@
-<div align="center">
-  <img src="logo.svg" alt="Aegion Dynamics Logo" width="200">
-  <h1>Mimic</h1>
-  <p><strong>Hardware Bridge and Sensor Emulation Starter Pack</strong></p>
-</div>
+# Mimic-Sensors
 
----
+Sensor emulation modules and hardware drivers for the [Mimic](https://github.com/aegion-dynamic/mimic-docs) ecosystem.
 
-## Overview
+## Included Modules
 
-Mimic is an open-source hardware bridge designed for prototyping IoT and Hardware applications. It allows you to connect a host computer to physical hardware peripherals via Python, enabling basic sensor emulation and protocol testing.
+### Slave Sensor Emulators (inherit from `SensorBase`)
 
-This project provides a collection of sensor simulation modules (such as MPU6050, BMP280, and GPS) that integrate with the Mimic Framework, allowing developers to interact with hardware without complex or proprietary tools.
+| Module | Class | Protocol | Firmware Pins (BlackPill) |
+| :--- | :--- | :--- | :--- |
+| `mpu6050.py` | `MPU6050Simulator` | I2C slave (default `0x68`) | `I2C1`: `PB6` (SCL), `PB7` (SDA) |
+| `bmp280.py` | `BMP280Simulator` | SPI slave (SPI1) or I2C slave (default `0x76`) | `SPI1`: `PA4-PA7` / `I2C1`: `PB6-PB7` |
+| `gps.py` | `GPSSimulator` | UART (`$GPRMC` NMEA, 9600 baud) | `UART1`: `PA9` (TX), `PA10` (RX) |
 
-## Supported Boards
+### Master Hardware Driver
 
-- **STM32F411CEU6** (BlackPill)
-- **ESP8266 / ESP32** (Experimental)
-
-## Features
-
-- **I2C**: Master and Slave mode emulation.
-- **SPI**: Master and Slave transactions.
-- **UART**: Serial communication and RS485 testing.
-- **GPIO**: Digital input and output control.
-- **Sensor Emulation**: Pre-built modules for MPU6050, BMP280, GPS, and more.
-
----
-
-## Hardware Reference (STM32 BlackPill)
-
-| Peripheral | Pins |
-| :--- | :--- |
-| Host Bridge | PA9 (TX) / PA10 (RX) |
-| I2C 1 | PB8 (SCL) / PB9 (SDA) |
-| SPI 1 | PA5 (SCK) / PA6 (MISO) / PA7 (MOSI) |
-| UART 6 | PA11 (TX) / PA12 (RX) |
-| UART 2 | PA2 (TX) / PA3 (RX) |
-
----
+| Module | Class | Purpose |
+| :--- | :--- | :--- |
+| `DAC8552IDGKR.py` | `DAC8552` (`DAC8552Interface`) | Drives a **physical** TI DAC8552 16-bit DAC as master (via GPIO bit-bang or SPI master) with diagnostic CLI. Does *not* emulate a DAC slave. Note: native firmware `DAC_*` commands are not implemented in `Mimic-Firmware`, so it automatically falls back to GPIO bit-bang or hardware SPI. |
 
 ## Installation
 
-Install the library using pip:
+Requires Python 3.9+ and [`mimic-bridge`](https://github.com/aegion-dynamic/Mimic-Bridge).
 
 ```bash
-git clone https://github.com/Karthik-Sarvan/Mimic.git
-cd Mimic
-pip install .
+pip install -e .
 ```
 
----
+Installing `mimic-sensors` registers the `mpu6050`, `bmp280`, and `gps` entry points under `mimic.sensors`, so the CLI discovers them automatically:
 
-## Usage
-
-### CLI Emulation
-To emulate a device like the MPU6050:
 ```bash
-mimic-sim mpu6050
+mimic simulate mpu6050
+mimic simulate bmp280 --protocol spi
+mimic simulate bmp280 --protocol i2c
+mimic simulate gps --instance 1
 ```
 
-### Python API
-Basic script to toggle a pin:
+## Writing a Custom Sensor Emulator
+
+Subclass `SensorBase` and implement `setup()` and `step(t)`:
+
 ```python
-from mimic import MimicBridge
+from mimic.bridge import I2CSlave, MimicBridge
+from mimic_sensors import SensorBase
 
-bridge = MimicBridge()
-if bridge.connect():
-    bridge.execute("PIN_HIGH A5")
+class MySensor(SensorBase):
+    name = "my_sensor"
+
+    def __init__(self, bridge: MimicBridge, address: int = 0x40, instance: int = 1):
+        super().__init__(bridge, rate_hz=10.0)
+        self.i2c = I2CSlave(bridge, instance=instance)
+        self.address = address
+
+    def setup(self) -> bool:
+        if not self.i2c.init(self.address):
+            return False
+        return self.i2c.set_register(0x00, 0x42)
+
+    def step(self, t: float) -> None:
+        self.i2c.set_register(0x01, int(t) & 0xFF)
 ```
 
----
+## Development
 
-## Contributors
-
-Aegion Dynamics welcomes all contributors. If you want to add new sensors, improve the firmware, or fix bugs, please submit a pull request.
-
-- **Karthik Sarvan** (Project Maintainer)
-
-*To be listed as a contributor, submit your first Pull Request.*
-
----
+```bash
+pip install -e ".[dev]"
+pytest
+```
 
 ## License
 
-MIT License.
-
----
-
-**Aegion Dynamics**
+MIT License — see [LICENSE](LICENSE).

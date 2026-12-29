@@ -39,16 +39,7 @@ import argparse
 import logging
 from typing import Optional, List, Tuple
 
-try:
-    from mimic import MimicBridge
-except ImportError:
-    try:
-        from MimicBridge.mimic import MimicBridge
-    except ImportError:
-        # Fallback if run standalone from repo subdirectory
-        import os
-        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../MimicBridge")))
-        from mimic import MimicBridge
+from mimic import MimicBridge
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [%(levelname)s] %(message)s")
 logger = logging.getLogger("DAC8552")

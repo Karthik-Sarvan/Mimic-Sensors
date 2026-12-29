@@ -1,0 +1,23 @@
+/.DS_Store
+/.idea/
+/.vscode/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Misc
+*.log
+*.swp
+*.swo
+.env
+.env.*

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mimic-sensors"
+version = "1.0.0"
+description = "Sensor emulation modules and hardware drivers for the Mimic framework"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Aegion Dynamic Solutions LLP" }]
+dependencies = [
+    "mimic-bridge>=1.1.0",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://mimic.aegiondynamic.com"
+Repository = "https://github.com/aegion-dynamic/Mimic-Sensors"
+Documentation = "https://mimic.aegiondynamic.com/docs/"
+
+[project.entry-points."mimic.sensors"]
+mpu6050 = "mimic_sensors.mpu6050:MPU6050Simulator"
+bmp280 = "mimic_sensors.bmp280:BMP280Simulator"
+gps = "mimic_sensors.gps:GPSSimulator"
+
+[tool.setuptools.packages.find]
+include = ["mimic_sensors*"]

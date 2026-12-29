@@ -1,84 +1,69 @@
 import logging
+import math
 from typing import List
-from ..bridge import I2CSlave, MimicBridge
+
+from mimic.bridge import I2CSlave, MimicBridge
+
+from .base import SensorBase
 
 logger = logging.getLogger("Mimic")
 
-class MPU6050Simulator:
-    """Simulates an MPU6050 Accelerometer/Gyroscope."""
-    
+
+class MPU6050Simulator(SensorBase):
+    """Emulates an MPU6050 6-axis accelerometer/gyroscope over I2C slave."""
+
+    name = "mpu6050"
+
     WHO_AM_I_REG = 0x75
     PWR_MGMT_1_REG = 0x6B
     ACCEL_XOUT_H = 0x3B
-    GYRO_XOUT_H = 0x43
     TEMP_OUT_H = 0x41
-    
-    def __init__(self, bridge: MimicBridge, address: int = 0x68):
-        self.i2c = I2CSlave(bridge)
+    GYRO_XOUT_H = 0x43
+
+    def __init__(
+        self,
+        bridge: MimicBridge,
+        address: int = 0x68,
+        instance: int = 1,
+        rate_hz: float = 10.0,
+    ):
+        super().__init__(bridge, rate_hz=rate_hz)
+        self.i2c = I2CSlave(bridge, instance=instance)
         self.address = address
-        self.registers = {
-            self.WHO_AM_I_REG: [0x68],
-            self.PWR_MGMT_1_REG: [0x40],
-            0x1A: [0x00],
-            0x1B: [0x00],
-            0x1C: [0x00],
-        }
-        self.accel_data = [0, 0, 16384]
-        self.gyro_data = [0, 0, 0]
-        self.temp_raw = 3650
+        self.accel_data: List[int] = [0, 0, 16384]  # ~1g on Z at ±2g default
+        self.gyro_data: List[int] = [0, 0, 0]
+        self.temp_raw: int = 3650
 
-    def start(self):
-        logger.info(f"Starting MPU6050 Simulator at address 0x{self.address:02X}...")
+    @staticmethod
+    def _to_16bit_be(values: List[int]) -> List[int]:
+        out: List[int] = []
+        for value in values:
+            v = int(value) & 0xFFFF
+            out.append((v >> 8) & 0xFF)
+            out.append(v & 0xFF)
+        return out
+
+    def encode_measurement_block(self) -> List[int]:
+        """Encode ACCEL (6B) + TEMP (2B) + GYRO (6B) = 14 contiguous big-endian bytes."""
+        block: List[int] = []
+        block.extend(self._to_16bit_be(self.accel_data))
+        block.extend([(self.temp_raw >> 8) & 0xFF, self.temp_raw & 0xFF])
+        block.extend(self._to_16bit_be(self.gyro_data))
+        return block
+
+    def setup(self) -> bool:
+        logger.info("Starting MPU6050 emulator at I2C address 0x%02X...", self.address)
         if not self.i2c.init(self.address):
-            logger.error("Failed to initialize I2C Slave")
-            return
+            logger.error("Failed to initialize I2C slave")
+            return False
 
-        # Seed the shadow register map so the STM32 can answer handshakes instantly
-        logger.info("Seeding MPU6050 register map...")
         self.i2c.set_register(self.WHO_AM_I_REG, 0x68)
-        self.i2c.set_register(self.PWR_MGMT_1_REG, 0x00) # Wake up!
+        self.i2c.set_register(self.PWR_MGMT_1_REG, 0x00)  # Clear sleep bit
+        self.i2c.set_registers(self.ACCEL_XOUT_H, self.encode_measurement_block())
+        return True
 
-        import time
-        import math
-        
-        logger.info("Initializing MPU6050 simulation...")
-        
-        t = 0
-        while True:
-            try:
-                # Generate some dynamic fake accelerometer data
-                t += 0.1
-                self.accel_data[0] = int(math.sin(t) * 8192)
-                self.accel_data[1] = int(math.cos(t) * 8192)
-                self.accel_data[2] = 16384 # 1g Z-axis
-                
-                # We simply push the ACCEL, GYRO and TEMP data as a 14-byte continuous block
-                # This matches what Adafruit_MPU6050 normally reads in getEvent()
-                data_to_send = []
-                data_to_send.extend(self._to_16bit_list(self.accel_data))
-                data_to_send.extend([(self.temp_raw >> 8) & 0xFF, self.temp_raw & 0xFF])
-                data_to_send.extend(self._to_16bit_list(self.gyro_data))
-                
-                self.i2c.respond(data_to_send)
-                time.sleep(0.1) # 10Hz tick - Back to full speed!
-            except KeyboardInterrupt:
-                break
-
-    def _get_reg_data(self, reg: int) -> List[int]:
-        if reg == self.WHO_AM_I_REG:
-            return [0x68]
-        elif reg == self.ACCEL_XOUT_H:
-            return self._to_16bit_list(self.accel_data)
-        elif reg == self.GYRO_XOUT_H:
-            return self._to_16bit_list(self.gyro_data)
-        elif reg == self.TEMP_OUT_H:
-            return [(self.temp_raw >> 8) & 0xFF, self.temp_raw & 0xFF]
-        return self.registers.get(reg, [0x00])
-
-    def _to_16bit_list(self, values: List[int]) -> List[int]:
-        res = []
-        for v in values:
-            v &= 0xFFFF
-            res.append((v >> 8) & 0xFF)
-            res.append(v & 0xFF)
-        return res
+    def step(self, t: float) -> None:
+        self.accel_data[0] = int(math.sin(t) * 8192)
+        self.accel_data[1] = int(math.cos(t) * 8192)
+        self.accel_data[2] = 16384
+        self.i2c.set_registers(self.ACCEL_XOUT_H, self.encode_measurement_block())
